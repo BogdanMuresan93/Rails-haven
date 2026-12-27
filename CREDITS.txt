@@ -1,0 +1,29 @@
+Train recordings from OpenSFX, CC BY 3.0: steam by eliasheuninck, edited by Wuzzy; diesel by patchen, edited by Janis Lukss; maglev by Marec, edited by Janis Lukss; electric by Metzik, edited by Wuzzy. Converted to mono MP3.
+Source: https://github.com/OpenTTD/OpenSFX
+License: https://creativecommons.org/licenses/by/3.0/
+
+More recordings from the advtrains mod, CC BY-SA 3.0: steam whistle by googol; subway sounds by gpcf and gbl08ma; subway horn by Mullumbimby; Japan horn by Codesound; steam loop and industrial horn by advtrains contributors. Factory whistle and steam from OpenSFX by Janis Lukss, CC BY 3.0. All converted to mono MP3.
+Source: https://github.com/orwell96/advtrains
+License: https://creativecommons.org/licenses/by-sa/3.0/
+
+Real recordings from the ESC-50 collection, via Freesound. CC BY 3.0: Benboncan, lonemonk, toam, Trautwein, xserra, caquet. CC0: avakas, felix.blume. Clips were volume matched, converted to MP3 and mixed.
+Source and per-clip list: https://github.com/karolpiczak/ESC-50
+Clips: 1-119125-A, 1-70300-A, 1-62509-A, 5-198600-A, 5-197121-A, 5-197121-B, 4-165791-A, 3-157492-A, 5-197118-A, 2-262579-A, 4-178881-A, 3-159445-A, 3-159445-B
+
+Station ambience from the Moodist project: recordings under the Pixabay Content License or CC0.
+Source: https://github.com/remvze/moodist
+
+Diesel engine recordings from ESC-50 via Freesound: Diesel start and idle by phenoxy and Diesel Engine Rattle by Stevious42, CC BY 3.0; Diesel Truck Idling by ibirdfilm and Diesel drive by fastson, CC0.
+Clips: 4-195451-A, 3-259622-A, 3-128160-A, 5-243783-A, 5-243773-A
+
+New train recordings from ESC-50: lonemonk, reinsamba and daveincamas, CC BY 3.0; felix.blume, CC0.
+Clips: 2-122066-A, 3-136451-A, 1-54065-A, 4-165606-A, 5-188796-A, 1-64473-A, 2-122067-A, 5-188945-A
+
+Coupling sound mixed from ESC-50 recordings: metal knock by HazMattt, CC BY 3.0; train wagons by felix.blume, CC0.
+Clips: 4-187284-A, 4-165791-B, 4-165845-A
+
+Decoration and night sounds, ESC-50 clips marked CC0: 1-118559-A-17.wav, 1-35687-A-38.wav, 2-122616-A-14.wav, 1-48298-A-46.wav, 1-59102-A-13.wav
+
+Station theme sounds: Moodist, Pixabay Content License or CC0.
+
+Chest, coin and reward sounds: Kenney (kenney.nl), RPG Audio and Music Jingles, CC0.
