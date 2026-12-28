@@ -691,7 +691,7 @@ addEventListener('keydown',e=>{
  if(k==='arrowdown')move(idx+1);else if(k==='arrowup')move(idx-1);else if(k==='home')move(0);else if(k==='end')move(items.length-1);
  else if((k==='arrowright'||k==='arrowleft')&&inGame)go(groupStep(k==='arrowright'?1:-1));
  else if(k>='1'&&k<='9'&&inGame)go(TABS[k-1]);
- else if(k==='f3'&&online&&isStaff())openStaff().catch(problem);
+ else if((k==='p'||k==='f3')&&online)openStaff().catch(problem);
  else if(k==='escape')go(escTarget());else if(k==='s')say(status());else if(k==='h'||k==='f1')go('help');
  else if(k==='0'&&inGame)go('badges');
  else if(KEYS2[k]&&inGame)go(KEYS2[k]);
@@ -1054,7 +1054,7 @@ screens.union=()=>{if(!online)return offUnion();ensure();const s=S.season,sum=ra
  ...ranking.map((p,i)=>info2(`${i+1}. ${p.nickname}: ${p.points}, ${L('level','nivel','szint')} ${p.level}`))]};
 screens.inbox=()=>[...(inbox.length?inbox.map(m=>[`${m.from_name}, ${m.created_at.slice(0,10)}: ${m.body} ${L('Enter to delete.','Enter pentru ștergere.','Enter a törléshez.')}`,safe(async()=>{await api('/rest/v1/messages?id=eq.'+m.id,'DELETE');inbox=inbox.filter(x=>x!==m);render()})]):[info2(L('No messages.','Niciun mesaj.','Nincs üzenet.'))])];
 const isStaff=()=>me&&!me.banned&&(me.role==='admin'||me.role==='developer');
-async function openStaff(){me=await rpc('my_profile');if(!isStaff())return;people=await rpc('staff_list');go('staff')}
+async function openStaff(){me=await rpc('my_profile');if(!isStaff())return say(L('This account is a player account, so the panel is closed.','Acesta este un cont de jucător, deci panoul e închis.','Ez játékosfiók, ezért a panel nem nyílik meg.'));people=await rpc('staff_list');go('staff')}
 const who=p=>`${p.nickname||L('no nickname','fără poreclă','nincs becenév')}, ${p.role}, ${L('level','nivel','szint')} ${p.level}${p.banned?', '+L('banned','blocat','kitiltva'):''}${p.email?', '+p.email:''}`;
 screens.staff=()=>people.map(p=>[who(p),()=>{target=p;sureDel=0;go('member')}]);
 const act=(action,note)=>safe(async()=>{await rpc('staff_action',{target:target.user_id,action,note});people=await rpc('staff_list');const id=target.user_id;target=people.find(p=>p.user_id===id);chime();if(!target)go('staff');else render();say(L('Done.','Gata.','Kész.'))});
@@ -1065,7 +1065,7 @@ screens.member=()=>{const t=target,dev=me.role==='developer',own=t.user_id===ses
  a.push([L('Back','Înapoi','Vissza'),()=>go('staff')]);return a};
 for(const [k,t] of [['inbox',['Inbox','Mesaje','Üzenetek']],['staff',['Developer and admin panel','Panoul dezvoltator și admin','Fejlesztői és admin panel']],['member',['Player','Jucător','Játékos']]])Object.defineProperty(NAMES,k,{get:()=>L(...t)});
 const offStation=screens.station;
-screens.station=()=>{const a=offStation();if(online)a.push([L(`Inbox, ${inbox.length} messages`,`Mesaje: ${inbox.length}`,`Üzenetek: ${inbox.length}`),safe(async()=>{await loadOnline();go('inbox')})]);return a};
+screens.station=()=>{const a=offStation();if(online&&isStaff())a.push([L('Developer and admin panel, P','Panoul dezvoltator și admin, P','Fejlesztői és admin panel, P'),safe(openStaff)]);if(online)a.push([L(`Inbox, ${inbox.length} messages`,`Mesaje: ${inbox.length}`,`Üzenetek: ${inbox.length}`),safe(async()=>{await loadOnline();go('inbox')})]);return a};
 const menuOneMode=screens.main;
 screens.main=()=>menuOneMode().flatMap(it=>{if(it[0]!=='Play')return[it];return[[L('Play offline','Joacă offline','Offline játék'),()=>{online=false;it[1]()}],[L('Play online','Joacă online','Online játék'),playOnline]]});
 const goAny=go;go=function(s){if(s==='main')online=false;goAny(s)};
