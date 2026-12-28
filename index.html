@@ -23,6 +23,10 @@ button:focus{outline:4px solid var(--hi);outline-offset:1px}
 <div id="menu"></div>
 <p id="say" aria-live="polite"></p>
 </main>
+<div id="ask" hidden style="max-width:42rem;margin:auto;padding:1rem">
+<form id="qform"><p><label id="qlabel" for="q"></label><br><textarea id="q" rows="3" style="font:inherit;width:100%"></textarea></p>
+<button id="qok" type="submit"></button><button id="qcancel" type="button"></button></form>
+</div>
 <div id="acct" hidden style="max-width:42rem;margin:auto;padding:1rem">
 <h1 id="ah"></h1>
 <form id="aform" novalidate>
@@ -687,6 +691,7 @@ addEventListener('keydown',e=>{
  if(k==='arrowdown')move(idx+1);else if(k==='arrowup')move(idx-1);else if(k==='home')move(0);else if(k==='end')move(items.length-1);
  else if((k==='arrowright'||k==='arrowleft')&&inGame)go(groupStep(k==='arrowright'?1:-1));
  else if(k>='1'&&k<='9'&&inGame)go(TABS[k-1]);
+ else if(k==='f3'&&online&&isStaff())openStaff().catch(problem);
  else if(k==='escape')go(escTarget());else if(k==='s')say(status());else if(k==='h'||k==='f1')go('help');
  else if(k==='0'&&inGame)go('badges');
  else if(KEYS2[k]&&inGame)go(KEYS2[k]);
@@ -1026,6 +1031,50 @@ screens.main=()=>{const a=menuNoAccount();a.splice(a.length-1,0,[L('Online accou
 setInterval(()=>push(false).catch(()=>{}),30000);
 addEventListener('visibilitychange',()=>{if(document.hidden)push(false).catch(()=>{})});
 if(session)setTimeout(()=>compare().catch(problem),800);
+// online mode: real players, inbox, staff panel. The database enforces every permission.
+let online=false,me=null,ranking=[],inbox=[],people=[],target=null,sureDel=0;
+const rpc=(fn,args={})=>api('/rest/v1/rpc/'+fn,'POST',args);
+const monthNo=()=>new Date().getFullYear()*12+new Date().getMonth();
+const safe=fn=>async()=>{try{await fn()}catch(e){problem(e)}};
+async function loadOnline(){ensure();me=await rpc('my_profile');if(me.banned)return;await rpc('post_score',{lv:mine().lv,tr:mine().trips,mon:monthNo(),pts:mine().season?mine().season.pts:0});
+ ranking=await rpc('leaderboard',{mon:monthNo()});inbox=await api('/rest/v1/messages?select=id,from_name,body,created_at&order=created_at.desc')}
+let playOffline=null;
+async function playOnline(){if(!session){go('account');return say(L('Sign in or create an account to play online.','Autentifică-te sau creează un cont ca să joci online.','Az online játékhoz jelentkezz be, vagy hozz létre fiókot.'))}
+ try{await loadOnline();if(me.banned)return fail(L('This account is banned from online play.','Acest cont este blocat în modul online.','Ez a fiók ki van tiltva az online játékból.'));
+  online=true;go('station');say(L(`Online. ${inbox.length} messages.`,`Online. ${inbox.length} mesaje.`,`Online. ${inbox.length} üzenet.`)+(me.nickname?'':' '+L('Choose a nickname in Union to appear on the leaderboard.','Alege o poreclă în Uniune ca să apari în clasament.','Válassz becenevet a Szövetségben, hogy megjelenj a ranglistán.')))}catch(e){problem(e)}}
+let askDone=null;
+function ask(title,max,done){formOpen=true;askDone=done;document.querySelector('main').hidden=true;$('ask').hidden=false;$('qlabel').textContent=title;$('q').maxLength=max;$('q').value='';$('qok').textContent=L('Send','Trimite','Küldés');$('qcancel').textContent=L('Cancel','Anulează','Mégse');$('q').focus()}
+const baseClose=closeForm;closeForm=function(){$('ask').hidden=true;baseClose()};
+$('qform').onsubmit=async e=>{e.preventDefault();const v=$('q').value.trim();if(!v)return;closeForm();try{await askDone(v)}catch(err){problem(err)}};$('qcancel').onclick=closeForm;
+const offUnion=screens.union;
+screens.union=()=>{if(!online)return offUnion();ensure();const s=S.season,sum=ranking.reduce((a,b)=>a+b.points,0);
+ return[[L(`Your nickname: ${me.nickname||'none'}. Enter to change.`,`Porecla ta: ${me.nickname||'niciuna'}. Enter pentru schimbare.`,`Beceneved: ${me.nickname||'nincs'}. Enter a módosításhoz.`),()=>ask(L('Nickname, 3 to 20 characters','Poreclă, 3–20 caractere','Becenév, 3–20 karakter'),20,async v=>{await rpc('set_nickname',{nick:v});await loadOnline();render();say(me.nickname||'')})],
+ [L('Refresh','Reîmprospătează','Frissítés'),safe(async()=>{await loadOnline();chime();render()})],
+ [L(`Union goal: ${sum} of 500 deliveries by real players. Enter to claim.`,`Obiectivul uniunii: ${sum} din 500 livrări ale jucătorilor. Enter pentru premiu.`,`Szövetségi cél: ${sum}/500 szállítás valódi játékosoktól. Enter a jutalomhoz.`),()=>{if(s.union||sum<500||s.pts<20)return fail(L('Needs 500 together, 20 of them yours, once a month.','Trebuie 500 în total, 20 ale tale, o dată pe lună.','Összesen 500 kell, ebből 20 tőled, havonta egyszer.'));s.union=true;S.crates++;S.gems+=10;sfx('goal');render()}],
+ ...ranking.map((p,i)=>info2(`${i+1}. ${p.nickname}: ${p.points}, ${L('level','nivel','szint')} ${p.level}`))]};
+screens.inbox=()=>[...(inbox.length?inbox.map(m=>[`${m.from_name}, ${m.created_at.slice(0,10)}: ${m.body} ${L('Enter to delete.','Enter pentru ștergere.','Enter a törléshez.')}`,safe(async()=>{await api('/rest/v1/messages?id=eq.'+m.id,'DELETE');inbox=inbox.filter(x=>x!==m);render()})]):[info2(L('No messages.','Niciun mesaj.','Nincs üzenet.'))])];
+const isStaff=()=>me&&!me.banned&&(me.role==='admin'||me.role==='developer');
+async function openStaff(){me=await rpc('my_profile');if(!isStaff())return;people=await rpc('staff_list');go('staff')}
+const who=p=>`${p.nickname||L('no nickname','fără poreclă','nincs becenév')}, ${p.role}, ${L('level','nivel','szint')} ${p.level}${p.banned?', '+L('banned','blocat','kitiltva'):''}${p.email?', '+p.email:''}`;
+screens.staff=()=>people.map(p=>[who(p),()=>{target=p;sureDel=0;go('member')}]);
+const act=(action,note)=>safe(async()=>{await rpc('staff_action',{target:target.user_id,action,note});people=await rpc('staff_list');const id=target.user_id;target=people.find(p=>p.user_id===id);chime();if(!target)go('staff');else render();say(L('Done.','Gata.','Kész.'))});
+screens.member=()=>{const t=target,dev=me.role==='developer',own=t.user_id===session.user_id,a=[info2(who(t)),[L('Send private message','Trimite mesaj privat','Privát üzenet küldése'),()=>ask(L('Message','Mesaj','Üzenet'),500,v=>act('message',v)())]];
+ if(!own&&t.role!=='developer'&&(dev||t.role==='player'))a.push([t.banned?L('Unban player','Deblochează jucătorul','Tiltás feloldása'):L('Ban player','Blochează jucătorul','Játékos kitiltása'),act(t.banned?'unban':'ban')]);
+ if(dev&&!own&&t.role!=='developer')a.push([t.role==='admin'?L('Remove admin role','Retrage rolul de admin','Admin jog elvétele'):L('Make admin','Fă-l admin','Legyen admin'),act(t.role==='admin'?'player':'admin')],
+  [L('Delete account and all its data. Press twice.','Șterge contul și toate datele. Apasă de două ori.','Fiók és minden adat törlése. Nyomd meg kétszer.'),()=>{if(Date.now()-sureDel>10000){sureDel=Date.now();return say(L('Press again to delete permanently.','Apasă din nou pentru ștergere definitivă.','Nyomd meg újra a végleges törléshez.'))}sureDel=0;act('delete')()}]);
+ a.push([L('Back','Înapoi','Vissza'),()=>go('staff')]);return a};
+for(const [k,t] of [['inbox',['Inbox','Mesaje','Üzenetek']],['staff',['Developer and admin panel','Panoul dezvoltator și admin','Fejlesztői és admin panel']],['member',['Player','Jucător','Játékos']]])Object.defineProperty(NAMES,k,{get:()=>L(...t)});
+const offStation=screens.station;
+screens.station=()=>{const a=offStation();if(online)a.push([L(`Inbox, ${inbox.length} messages`,`Mesaje: ${inbox.length}`,`Üzenetek: ${inbox.length}`),safe(async()=>{await loadOnline();go('inbox')})]);return a};
+const menuOneMode=screens.main;
+screens.main=()=>menuOneMode().flatMap(it=>{if(it[0]!=='Play')return[it];return[[L('Play offline','Joacă offline','Offline játék'),()=>{online=false;it[1]()}],[L('Play online','Joacă online','Online játék'),playOnline]]});
+const goAny=go;go=function(s){if(s==='main')online=false;goAny(s)};
+const escAny=escTarget;escTarget=function(){if(screen==='member')return'staff';if((screen==='staff'||screen==='inbox')&&online)return'station';return escAny()};
+setInterval(()=>{if(online&&!real)loadOnline().catch(()=>{})},60000);
+const helpOffline=helpText;
+helpText=function(){const h=helpOffline();h.splice(h.length-1,0,[L('Playing online','Jocul online','Online játék'),[
+L('Play offline uses computer bots. Play online needs an account and shows real players in Union, key U. Set a nickname there to appear.','Joacă offline folosește boți. Joacă online cere un cont și arată jucători reali în Uniune, tasta U. Pune acolo o poreclă ca să apari.','Az offline játékban gépi botok vannak. Az online játékhoz fiók kell, a Szövetségben (U) valódi játékosok láthatók. Ott adj meg becenevet.'),
+L('Messages from the team are in the Inbox, the last item on the Station screen.','Mesajele echipei sunt în Mesaje, ultimele din ecranul Gară.','A csapat üzenetei az Üzenetek között vannak, az Állomás képernyő végén.')]]);return h};
 if(document.documentElement)document.documentElement.lang=S.lang||"en";
 render();
 loadLocal();
