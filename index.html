@@ -23,6 +23,15 @@ button:focus{outline:4px solid var(--hi);outline-offset:1px}
 <div id="menu"></div>
 <p id="say" aria-live="polite"></p>
 </main>
+<div id="acct" hidden style="max-width:42rem;margin:auto;padding:1rem">
+<h1 id="ah"></h1>
+<form id="aform" novalidate>
+<p><label id="le" for="em"></label><br><input id="em" type="email" autocomplete="email" style="font:inherit;width:100%"></p>
+<p><label id="lp" for="pw"></label><br><input id="pw" type="password" style="font:inherit;width:100%"></p>
+<button id="ago" type="submit"></button><button id="acancel" type="button"></button>
+<p id="amsg" role="alert"></p>
+</form>
+</div>
 <script>
 const $=id=>document.getElementById(id);
 const MAT=['coal','wood','stone','iron'];
@@ -672,6 +681,7 @@ function go(s){if(s==='main'&&real){S=real;real=null}if(s==='help'&&screen!=='he
 function move(i){idx=(i+items.length)%items.length;const k=idx;render(false);idx=k;const b=$('menu').children;[...b].forEach((x,n)=>x.tabIndex=n===k?0:-1);b[k].focus()}
 function vol(d){S.vol=Math.min(1,Math.max(0,+(S.vol+d).toFixed(1)));mix();chime();say('Volume '+Math.round(S.vol*100)+' percent');save()}
 addEventListener('keydown',e=>{
+ if(formOpen){if(e.key==='Escape'){e.preventDefault();closeForm()}return}
  if(e.ctrlKey||e.altKey||e.metaKey)return;audio();const k=e.key.toLowerCase();
  const t=TABS.indexOf(screen),inGame=screen!=='main';
  if(k==='arrowdown')move(idx+1);else if(k==='arrowup')move(idx-1);else if(k==='home')move(0);else if(k==='end')move(items.length-1);
@@ -959,6 +969,63 @@ Object.defineProperty(NAMES,'exit',{get:()=>L('Do you really want to exit?','Sig
 Object.defineProperty(NAMES,'bye',{get:()=>L('Goodbye','La revedere','Viszlát')});
 const menuNoExit=screens.main;
 screens.main=()=>[...menuNoExit(),[L('Exit game','Ieșire din joc','Kilépés a játékból'),()=>go('exit')]];
+// online account and cloud save (Supabase). The publishable key is meant to be public; database rules protect each save.
+const SB='https://ewmaadaajkgdejkjqeed.supabase.co',SBKEY='sb_publishable_2HFdMJW1TV9JtORz_-cTlg_oQWPznTt',SKEY='railhaven-session';
+let session=null,cloud=null,sent='',stamp=null,synced=false,busy=false,formOpen=false;
+try{session=JSON.parse(localStorage.getItem(SKEY))}catch(e){}
+function keep(x){session=x;try{x?localStorage.setItem(SKEY,JSON.stringify(x)):localStorage.removeItem(SKEY)}catch(e){}}
+async function api(path,method='GET',body,extra={},retry=true){
+ const h={apikey:SBKEY,'Content-Type':'application/json',...extra};if(session)h.Authorization='Bearer '+session.access_token;
+ const r=await fetch(SB+path,{method,headers:h,body:body?JSON.stringify(body):undefined});
+ if(r.status===401&&session&&retry&&!path.startsWith('/auth/v1/token')){await refresh();return api(path,method,body,extra,false)}
+ const t=await r.text(),j=t?JSON.parse(t):null;if(!r.ok){const e=new Error((j&&(j.msg||j.error_description||j.message))||'HTTP '+r.status);e.status=r.status;throw e}return j}
+const tokens=j=>keep({access_token:j.access_token,refresh_token:j.refresh_token,user_id:j.user.id,email:j.user.email});
+async function refresh(){const old=session;session=null;try{tokens(await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:old.refresh_token},{},false))}catch(e){if(e.status===400||e.status===401){keep(null);synced=false}else session=old;throw e}}
+const problem=e=>fail(L('Online problem: ','Problemă online: ','Online hiba: ')+e.message);
+const mine=()=>real||S;
+async function fetchCloud(){const rows=await api('/rest/v1/saves?select=data,updated_at&user_id=eq.'+session.user_id);return rows[0]||null}
+async function push(force){
+ if(!session||!synced||busy)return;const now=JSON.stringify(mine());if(!force&&now===sent)return;busy=true;
+ try{const row={user_id:session.user_id,data:JSON.parse(now),updated_at:new Date().toISOString()},back={Prefer:'return=representation'};let res;
+  if(stamp){res=await api(`/rest/v1/saves?user_id=eq.${session.user_id}&updated_at=eq.${encodeURIComponent(stamp)}`,'PATCH',row,back);
+   if(!res.length){synced=false;await compare();return}}
+  else res=await api('/rest/v1/saves','POST',row,back);
+  stamp=res[0].updated_at;sent=now}finally{busy=false}}
+async function compare(){cloud=await fetchCloud();
+ if(!cloud){stamp=null;synced=true;busy=false;await push(true);return}
+ synced=false;go('choose')}
+function useCloud(){const d=cloud.data;
+ if(!d||!Array.isArray(d.fleet)||d.fleet.some(f=>!TRAINS[f.m]))return fail(L('The cloud save cannot be read by this version. Reload the page.','Salvarea din cloud nu poate fi citită de această versiune. Reîncarcă pagina.','Ez a verzió nem tudja olvasni a felhőmentést. Töltsd újra az oldalt.'));
+ S=Object.assign(fresh(),d);ensure();stamp=cloud.updated_at;sent=JSON.stringify(S);synced=true;save();go('station');say(L('Cloud save loaded.','Salvarea din cloud a fost încărcată.','Felhőmentés betöltve.'))}
+async function useLocal(){stamp=cloud.updated_at;synced=true;try{await push(true);go('station');say(L('This game is now your cloud save.','Acest joc este acum salvarea ta din cloud.','Mostantól ez a játék a felhőmentésed.'))}catch(e){synced=false;problem(e)}}
+const info2=t=>[t,()=>say(t)];
+screens.choose=()=>[info2(L('Your account already has a cloud save. Choose which game to keep.','Contul are deja o salvare în cloud. Alege ce joc păstrezi.','A fiókodban már van felhőmentés. Válaszd ki, melyik játék maradjon.')),
+ [L(`Use the cloud game: level ${cloud.data.lv}, ${cloud.data.coins} coins. Replaces this device’s game.`,`Folosește jocul din cloud: nivel ${cloud.data.lv}, ${cloud.data.coins} monede. Înlocuiește jocul de pe acest dispozitiv.`,`A felhős játék: ${cloud.data.lv}. szint, ${cloud.data.coins} érme. Lecseréli az eszköz játékát.`),useCloud],
+ [L(`Keep this device’s game: level ${mine().lv}, ${mine().coins} coins. Replaces the cloud save.`,`Păstrează jocul de pe acest dispozitiv: nivel ${mine().lv}, ${mine().coins} monede. Înlocuiește salvarea din cloud.`,`Az eszköz játéka: ${mine().lv}. szint, ${mine().coins} érme. Lecseréli a felhőmentést.`),useLocal]];
+screens.account=()=>session?[
+ info2(L('Signed in as ','Conectat ca ','Bejelentkezve: ')+session.email),
+ [L('Save to the cloud now','Salvează acum în cloud','Mentés a felhőbe most'),async()=>{try{if(!synced)return await compare();await push(true);chime();say(L('Saved.','Salvat.','Elmentve.'))}catch(e){problem(e)}}],
+ [L('Sign out','Deconectare','Kijelentkezés'),async()=>{try{await push(false)}catch(e){}try{await api('/auth/v1/logout?scope=local','POST')}catch(e){}keep(null);synced=false;stamp=null;sent='';go('account')}]]
+ :[[L('Sign in','Autentificare','Bejelentkezés'),()=>openForm(false)],[L('Create account','Creează cont','Fiók létrehozása'),()=>openForm(true)],info2(L('An account stores your email, a protected password and your game save. Playing without one is fine.','Contul păstrează e-mailul, parola protejată și salvarea jocului. Poți juca și fără cont.','A fiók az e-mail-címedet, a védett jelszavadat és a mentést tárolja. Fiók nélkül is játszhatsz.'))];
+function openForm(isNew){formOpen=true;const box=$('acct');box.hidden=false;document.querySelector('main').hidden=true;
+ $('ah').textContent=isNew?L('Create account','Creează cont','Fiók létrehozása'):L('Sign in','Autentificare','Bejelentkezés');
+ $('le').textContent=L('Email','E-mail','E-mail');$('lp').textContent=L('Password, at least 8 characters','Parolă, cel puțin 8 caractere','Jelszó, legalább 8 karakter');
+ $('ago').textContent=$('ah').textContent;$('acancel').textContent=L('Cancel','Anulează','Mégse');$('pw').autocomplete=isNew?'new-password':'current-password';$('pw').value='';$('amsg').textContent='';box.dataset.new=isNew?'1':'';$('em').focus()}
+function closeForm(){formOpen=false;$('acct').hidden=true;document.querySelector('main').hidden=false;render()}
+async function submitForm(e){e.preventDefault();const email=$('em').value.trim(),password=$('pw').value,isNew=!!$('acct').dataset.new,msg=t=>$('amsg').textContent=t;
+ if(!email||password.length<8)return msg(L('Enter your email and a password of at least 8 characters.','Scrie e-mailul și o parolă de cel puțin 8 caractere.','Add meg az e-mail-címedet és egy legalább 8 karakteres jelszót.'));
+ msg(L('Please wait.','Așteaptă.','Kérlek, várj.'));
+ try{const j=await api(isNew?'/auth/v1/signup':'/auth/v1/token?grant_type=password','POST',{email,password});
+  if(!j.access_token)return msg(L('Check your email to confirm the account, then sign in.','Verifică e-mailul pentru confirmare, apoi autentifică-te.','Erősítsd meg a fiókot az e-mailben, majd jelentkezz be.'));
+  tokens(j);stamp=null;sent='';closeForm();go('account');say(L('Signed in.','Te-ai conectat.','Bejelentkeztél.'));await compare()}catch(err){msg(err.message)}}
+$('aform').onsubmit=submitForm;$('acancel').onclick=closeForm;
+Object.defineProperty(NAMES,'account',{get:()=>L('Online account','Cont online','Online fiók')});
+Object.defineProperty(NAMES,'choose',{get:()=>L('Choose your game','Alege jocul','Válassz játékot')});
+const menuNoAccount=screens.main;
+screens.main=()=>{const a=menuNoAccount();a.splice(a.length-1,0,[L('Online account','Cont online','Online fiók'),()=>go('account')]);return a};
+setInterval(()=>push(false).catch(()=>{}),30000);
+addEventListener('visibilitychange',()=>{if(document.hidden)push(false).catch(()=>{})});
+if(session)setTimeout(()=>compare().catch(problem),800);
 if(document.documentElement)document.documentElement.lang=S.lang||"en";
 render();
 loadLocal();
