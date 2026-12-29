@@ -1108,6 +1108,12 @@ const helpP=helpText;
 helpText=function(){const h=helpP();h.splice(h.length-1,0,[L('Online players and your profile','Jucători online și profilul tău','Online játékosok és a profilod'),[
 L('While playing online, O lists online players and R opens your profile. You hear when players connect or disconnect, within about a minute.','În jocul online, O arată jucătorii online, iar R deschide profilul. Auzi când cineva se conectează sau se deconectează, în cam un minut.','Online játék közben az O a játékosokat, az R a profilodat nyitja meg. Körülbelül egy percen belül hallod, ha valaki csatlakozik vagy kilép.'),
 L('In your profile you can change your nickname and description, or delete your account.','În profil poți schimba porecla și descrierea sau șterge contul.','A profilodban módosíthatod a becenevet és a leírást, vagy törölheted a fiókot.')]]);return h};
+// web version: tell the player when a newer game has been uploaded
+let pageTag=null,told=false;
+async function checkUpdate(){if(told||typeof location==='undefined'||!/^https?:/.test(location.protocol))return;
+ const r=await fetch(location.pathname,{method:'HEAD',cache:'no-store'}),tag=r.headers.get('etag')||r.headers.get('last-modified');if(!r.ok||!tag)return;
+ if(pageTag&&tag!==pageTag){told=true;chime();say(({en:'A new version is available. Press F5 to update.',ro:'Există o versiune nouă. Apasă F5 pentru actualizare.',hu:'Új verzió érhető el. A frissítéshez nyomd meg az F5 gombot.'})[S.lang||'en'])}pageTag=pageTag||tag}
+setInterval(()=>checkUpdate().catch(()=>{}),600000);checkUpdate().catch(()=>{});
 if(document.documentElement)document.documentElement.lang=S.lang||"en";
 render();
 loadLocal();
