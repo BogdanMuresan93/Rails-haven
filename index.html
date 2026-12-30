@@ -143,7 +143,8 @@ function audio(){
  noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
  loadRecordings();mix();setInterval(score,100);
 }
-function inMenu(){return['main','offline','settings','exit','bye','lang'].includes(screen)}
+let entered=false;
+function inMenu(){return!(screen==='sound'&&preview!==null)&&!entered}
 function mix(){loops();if(!ac)return;out.gain.value=S.vol;mus.gain.value=S.music&&inMenu()&&!LOCAL.menu?1:0;ambG.gain.value=S.amb&&!inMenu()&&!LOCAL.ambience?1:0}
 function tone(f,at,len,type='sine',v=.15,to,dest=out){
  if(!ac)return;const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+len);
@@ -683,7 +684,7 @@ function render(focus=true){
  $('menu').replaceChildren(...items.map(([label,fn],i)=>{const b=document.createElement('button');b.textContent=screen==='lang'?label:tr(label);if(screen==='lang')b.lang=Object.keys(LANGS)[i];b.tabIndex=i===idx?0:-1;b.onfocus=()=>idx=i;b.onclick=()=>{audio();idx=i;fn();save()};return b}));
  if(focus)$('menu').children[idx].focus();save()}
 let back='main';
-function go(s){if(s==='main'&&real){S=real;real=null}if(s==='help'&&screen!=='help'&&screen!=='chapter')back=screen;step=0;screen=s;idx=0;confirmReset=false;mix();render();say(NAMES[s])}
+function go(s){if(s==='main'&&real){S=real;real=null}if(s==='help'&&screen!=='help'&&screen!=='chapter')back=screen;screen=s;idx=0;confirmReset=false;mix();render();say(NAMES[s])}
 function move(i){idx=(i+items.length)%items.length;const k=idx;render(false);idx=k;const b=$('menu').children;[...b].forEach((x,n)=>x.tabIndex=n===k?0:-1);b[k].focus()}
 function vol(d){S.vol=Math.min(1,Math.max(0,+(S.vol+d).toFixed(1)));mix();chime();say('Volume '+Math.round(S.vol*100)+' percent');save()}
 addEventListener('keydown',e=>{
@@ -1034,7 +1035,7 @@ const menuNoAccount=screens.main;
 screens.main=()=>{const a=menuNoAccount();a.splice(a.length-1,0,[L('Online account','Cont online','Online fiók'),()=>go('account')]);return a};
 setInterval(()=>push(false).catch(()=>{}),30000);
 addEventListener('visibilitychange',()=>{if(document.hidden)push(false).catch(()=>{})});
-if(session)setTimeout(()=>compare().catch(problem),800);
+if(session)setTimeout(()=>compare(true).catch(problem),800);
 // online mode: real players, inbox, staff panel. The database enforces every permission.
 let online=false,me=null,ranking=[],inbox=[],people=[],target=null,sureDel=0;
 const rpc=(fn,args={})=>api('/rest/v1/rpc/'+fn,'POST',args);
@@ -1116,7 +1117,7 @@ async function checkUpdate(){if(told||typeof location==='undefined'||!/^https?:/
  if(pageTag&&tag!==pageTag){told=true;chime();say(({en:'A new version is available. Press F5 to update.',ro:'Există o versiune nouă. Apasă F5 pentru actualizare.',hu:'Új verzió érhető el. A frissítéshez nyomd meg az F5 gombot.'})[S.lang||'en'])}pageTag=pageTag||tag}
 setInterval(()=>checkUpdate().catch(()=>{}),600000);checkUpdate().catch(()=>{});
 // main menu: online, offline, settings, updates, exit
-const VERSION='2026.12.29.2',ONLINE_PAGE='https://bogdanmuresan93.github.io/Rails-haven/index.html';
+const VERSION='2026.12.30.1',ONLINE_PAGE='https://bogdanmuresan93.github.io/Rails-haven/index.html';
 const playOnlineNow=playOnline;
 playOnline=async function(){try{if(session&&!synced){await compare();if(screen==='choose')return say(L('Choose which game to keep, then choose Play online again.','Alege ce joc păstrezi, apoi alege din nou Joacă online.','Válaszd ki, melyik játék maradjon, majd válaszd újra az Online játékot.'))}}catch(e){return problem(e)}await playOnlineNow()};
 let sureNew=0;
@@ -1139,6 +1140,40 @@ for(const [k,t] of [['offline',['Play offline','Joacă offline','Offline játék
 let viaSettings=false;
 const goM=go;go=function(s){if(screen==='settings'&&s!=='main')viaSettings=true;if(s==='main'||s==='settings'||s==='station')viaSettings=false;goM(s)};
 const escM=escTarget;escTarget=function(){if(screen==='offline'||screen==='settings')return'main';if(viaSettings&&['lang','sound','account','tutorial','help'].includes(screen))return'settings';return escM()};
+// cloud preferences, quiet syncing, menu layout
+const prefs={auto:false,remember:true};
+try{Object.assign(prefs,JSON.parse(localStorage.getItem('railhaven-prefs')))}catch(e){}
+const savePrefs=()=>{try{localStorage.setItem('railhaven-prefs',JSON.stringify(prefs))}catch(e){}};
+keep=function(x){session=x;try{x&&prefs.remember?localStorage.setItem(SKEY,JSON.stringify(x)):localStorage.removeItem(SKEY)}catch(e){}};
+// the last cloud version this device wrote or loaded: if the cloud still has it, there is nothing to ask
+const mark=()=>{try{session&&stamp&&localStorage.setItem('railhaven-stamp',session.user_id+'|'+stamp)}catch(e){}};
+const marked=()=>{try{return localStorage.getItem('railhaven-stamp')}catch(e){return null}};
+const pushNow=push;push=async function(force){await pushNow(force);mark()};
+let returnTo=null;
+const readable=d=>d&&Array.isArray(d.fleet)&&d.fleet.every(f=>TRAINS[f.m]);
+function applyCloud(){if(!readable(cloud.data)){fail(L('The cloud save cannot be read by this version. Check for updates.','Salvarea din cloud nu poate fi citită de această versiune. Caută actualizări.','Ez a verzió nem tudja olvasni a felhőmentést. Keress frissítést.'));return false}
+ S=Object.assign(fresh(),cloud.data);ensure();stamp=cloud.updated_at;sent=JSON.stringify(S);synced=true;save();mark();mix();return true}
+// never changes the screen by itself unless the player has to choose
+compare=async function(quiet){if(!session||real)return;cloud=await fetchCloud();
+ if(!cloud){stamp=null;synced=true;busy=false;await push(true);return}
+ if(marked()===session.user_id+'|'+cloud.updated_at){stamp=cloud.updated_at;synced=true;return}
+ if(prefs.auto){if(applyCloud()){if(!formOpen)render();say(L('Cloud save loaded.','Salvarea din cloud a fost încărcată.','Felhőmentés betöltve.'))}return}
+ synced=false;if(!quiet){returnTo=returnTo||screen;go('choose')}};
+async function chosen(){const to=returnTo;returnTo=null;if(to==='online')return playOnlineNow();go(to&&to!=='choose'?to:'main')}
+useCloud=async function(){if(!applyCloud())return;await chosen();say(L('Cloud save loaded.','Salvarea din cloud a fost încărcată.','Felhőmentés betöltve.'))};
+useLocal=async function(){stamp=cloud.updated_at;synced=true;try{await push(true);await chosen();say(L('This game is now your cloud save.','Acest joc este acum salvarea ta din cloud.','Mostantól ez a játék a felhőmentésed.'))}catch(e){synced=false;problem(e)}};
+playOnline=async function(){try{if(session&&!synced){returnTo='online';await compare();if(screen==='choose')return;returnTo=null}}catch(e){return problem(e)}await playOnlineNow()};
+const newGame=startNew;startNew=function(){newGame();if(!synced)try{localStorage.removeItem('railhaven-stamp')}catch(e){}};
+const onOff=v=>v?L('on','activat','be'):L('off','dezactivat','ki');
+screens.online=()=>[[L('Online account: sign in, create or sign out','Cont online: autentificare, creare sau deconectare','Online fiók: bejelentkezés, létrehozás, kijelentkezés'),()=>go('account')],
+ [`${L('Use the cloud save automatically','Folosește automat salvarea din cloud','A felhőmentés automatikus használata')}: ${onOff(prefs.auto)}`,()=>{prefs.auto=!prefs.auto;savePrefs();chime();render()}],
+ [`${L('Remember my account','Ține minte contul meu','Emlékezzen a fiókomra')}: ${onOff(prefs.remember)}`,()=>{prefs.remember=!prefs.remember;savePrefs();if(session)keep(session);chime();render()}],
+ [L('Back','Înapoi','Vissza'),()=>go('settings')]];
+Object.defineProperty(NAMES,'online',{get:()=>L('Online and account','Online și cont','Online és fiók')});
+screens.main=()=>[[L('Play online','Joacă online','Online játék'),()=>playOnline()],[L('Play offline','Joacă offline','Offline játék'),()=>go('offline')],[L('Tutorial','Tutorial','Oktató'),()=>go('tutorial')],[L('Settings','Setări','Beállítások'),()=>go('settings')],[L('Help','Ajutor','Súgó'),()=>go('help')],[L('Exit','Ieșire','Kilépés'),()=>go('exit')]];
+screens.settings=()=>[['Language / Limbă / Nyelv: '+LANGS[S.lang||'en'],()=>go('lang')],[L('Sound settings','Setări audio','Hangbeállítások'),()=>go('sound')],[L('Online and account','Online și cont','Online és fiók'),()=>go('online')],[L('Check for updates','Caută actualizări','Frissítések keresése'),checkForUpdates],back2()];
+const goS=go;go=function(s){if(s==='main'){entered=false;returnTo=null}if(s==='station'||real)entered=true;if(screen==='sound'&&s!=='sound')preview=null;goS(s)};
+const escS=escTarget;escTarget=function(){if(screen==='choose')return'main';if(screen==='online')return'settings';if(screen==='account'&&viaSettings)return'online';return escS()};
 if(document.documentElement)document.documentElement.lang=S.lang||"en";
 render();
 loadLocal();
