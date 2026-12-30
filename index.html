@@ -1117,7 +1117,7 @@ async function checkUpdate(){if(told||typeof location==='undefined'||!/^https?:/
  if(pageTag&&tag!==pageTag){told=true;chime();say(({en:'A new version is available. Press F5 to update.',ro:'Există o versiune nouă. Apasă F5 pentru actualizare.',hu:'Új verzió érhető el. A frissítéshez nyomd meg az F5 gombot.'})[S.lang||'en'])}pageTag=pageTag||tag}
 setInterval(()=>checkUpdate().catch(()=>{}),600000);checkUpdate().catch(()=>{});
 // main menu: online, offline, settings, updates, exit
-const VERSION='2026.12.30.2',ONLINE_PAGE='https://bogdanmuresan93.github.io/Rails-haven/index.html';
+const VERSION='2026.12.30.3',ONLINE_PAGE='https://bogdanmuresan93.github.io/Rails-haven/index.html';
 const playOnlineNow=playOnline;
 playOnline=async function(){try{if(session&&!synced){await compare();if(screen==='choose')return say(L('Choose which game to keep, then choose Play online again.','Alege ce joc păstrezi, apoi alege din nou Joacă online.','Válaszd ki, melyik játék maradjon, majd válaszd újra az Online játékot.'))}}catch(e){return problem(e)}await playOnlineNow()};
 let sureNew=0;
@@ -1174,6 +1174,36 @@ screens.main=()=>[[L('Play online','Joacă online','Online játék'),()=>playOnl
 screens.settings=()=>[['Language / Limbă / Nyelv: '+LANGS[S.lang||'en'],()=>go('lang')],[L('Sound settings','Setări audio','Hangbeállítások'),()=>go('sound')],[L('Online and account','Online și cont','Online és fiók'),()=>go('online')],[L('Check for updates','Caută actualizări','Frissítések keresése'),checkForUpdates],back2()];
 const goS=go;go=function(s){if(s==='main'){entered=false;returnTo=null}if(s==='station'||real)entered=true;if(screen==='sound'&&s!=='sound')preview=null;goS(s)};
 const escS=escTarget;escTarget=function(){if(screen==='choose')return'main';if(screen==='online')return'settings';if(screen==='account'&&viaSettings)return'online';return escS()};
+// news and live events, published from the developer panel
+let news=[],live=[];
+async function loadNews(){news=await api('/rest/v1/news?select=id,title,body,created_at&order=id.desc&limit=20')||[];live=await api('/rest/v1/events?select=id,name,goal,gems,crates,ends_at&ends_at=gt.'+new Date().toISOString()+'&order=id')||[]}
+const seenNews=()=>{try{return +localStorage.getItem('railhaven-news')||0}catch(e){return 0}};
+const isDev=()=>online&&me&&me.role==='developer',isTeam=()=>online&&isStaff();
+async function openNews(){try{await loadNews()}catch(e){return problem(e)}try{news[0]&&localStorage.setItem('railhaven-news',news[0].id)}catch(e){}go('news')}
+screens.news=()=>news.length||live.length?[...live.map(e=>info2(L(`Live event: ${e.name}. Play and open Events, key 7. Ends ${e.ends_at.slice(0,10)}.`,`Eveniment activ: ${e.name}. Intră în joc și deschide Evenimente, tasta 7. Se termină ${e.ends_at.slice(0,10)}.`,`Zajló esemény: ${e.name}. Játék közben nyisd meg az Eseményeket (7). Vége: ${e.ends_at.slice(0,10)}.`))),
+ ...news.map(n=>{const t=`${n.created_at.slice(0,10)}. ${n.title}. ${n.body}`;return[t,()=>say(t)]})]:[info2(L('No news yet.','Încă nu sunt noutăți.','Még nincsenek hírek.'))];
+const num=(v,lo,hi)=>{const x=Math.floor(+v);if(!(x>=lo&&x<=hi))throw new Error(`${lo} - ${hi}`);return x};
+const later=f=>setTimeout(f,80);
+function postNews(){ask(L('News title','Titlul noutății','A hír címe'),80,async title=>later(()=>ask(L('News text','Textul noutății','A hír szövege'),1000,async body=>{await api('/rest/v1/news','POST',{title,body});await loadNews();chime();say(L('News published.','Noutate publicată.','Hír közzétéve.'))})))}
+function newEvent(){const E={},steps=[['name',L('Event name','Numele evenimentului','Az esemény neve'),v=>v.slice(0,60)],['days',L('Length in days, 1 to 60','Durata în zile, 1–60','Hossz napokban, 1–60'),v=>num(v,1,60)],['goal',L('Deliveries needed, 1 to 1000','Livrări necesare, 1–1000','Szükséges szállítások, 1–1000'),v=>num(v,1,1000)],['gems',L('Reward in gems, 0 to 100','Recompensă în geme, 0–100','Jutalom drágakőben, 0–100'),v=>num(v,0,100)],['crates',L('Reward in crates, 0 to 5','Recompensă în lăzi, 0–5','Jutalom ládában, 0–5'),v=>num(v,0,5)]];
+ const next=i=>ask(steps[i][1],60,async v=>{E[steps[i][0]]=steps[i][2](v);if(i<4)return later(()=>next(i+1));const{days,...row}=E;row.ends_at=new Date(Date.now()+days*864e5).toISOString();await api('/rest/v1/events','POST',row);await loadNews();chime();say(L('Event started.','Eveniment pornit.','Az esemény elindult.'))});next(0)}
+let delArm=null;
+const remove=(table,x,label)=>[label,safe(async()=>{if(delArm!==table+x.id){delArm=table+x.id;return say(L('Press again to delete.','Apasă din nou pentru ștergere.','Nyomd meg újra a törléshez.'))}delArm=null;await api(`/rest/v1/${table}?id=eq.${x.id}`,'DELETE');await loadNews();render()})];
+const staffPlayers=screens.staff;
+screens.staff=()=>[[L('Post news','Publică o noutate','Hír közzététele'),postNews],...(isDev()?[[L('Start a new event','Pornește un eveniment','Új esemény indítása'),newEvent]]:[]),
+ ...news.map(n=>remove('news',n,L('Delete news: ','Șterge noutatea: ','Hír törlése: ')+n.title)),...(isDev()?live.map(e=>remove('events',e,L('Delete event: ','Șterge evenimentul: ','Esemény törlése: ')+e.name)):[]),...staffPlayers()];
+const seasonal=screens.events;
+screens.events=()=>{const a=seasonal();S.live=S.live||{};for(const e of live){const p=S.live[e.id]||(S.live[e.id]={from:S.got,done:false}),have=Math.min(e.goal,S.got-p.from);
+ a.unshift([`${e.name}: ${have}/${e.goal} ${L('deliveries','livrări','szállítás')}. ${L('Reward','Recompensă','Jutalom')}: ${e.gems} ${tr('gems')}, ${e.crates} ${L('crates','lăzi','láda')}. ${p.done?L('Claimed.','Revendicată.','Átvéve.'):have>=e.goal?L('Enter to claim.','Enter pentru revendicare.','Enter az átvételhez.'):''}`,()=>{if(p.done||have<e.goal)return fail(L('Not available yet.','Încă indisponibil.','Még nem elérhető.'));p.done=true;S.gems+=Math.min(100,e.gems);S.crates+=Math.min(5,e.crates);sfx('goal');render()}])}return a};
+const staffOpen=openStaff;openStaff=async function(){await loadNews().catch(()=>{});await staffOpen()};
+const menuPlain=screens.main;
+screens.main=()=>{const a=menuPlain(),fresh_=news[0]&&news[0].id>seenNews();a.splice(4,0,[L('What’s new','Noutăți','Újdonságok')+(fresh_?L(', new',', noi',', új'):''),openNews]);return a};
+Object.defineProperty(NAMES,'news',{get:()=>L('What’s new','Noutăți','Újdonságok')});
+const helpNews=helpText;
+helpText=function(){const h=helpNews();h.splice(h.length-1,0,[L('News and live events','Noutăți și evenimente live','Hírek és élő események'),[
+L('What’s new in the main menu shows messages from the team. It needs internet.','Noutăți din meniul principal arată mesajele echipei. Are nevoie de internet.','A főmenü Újdonságok pontja a csapat üzeneteit mutatja. Internet kell hozzá.'),
+L('Live events appear at the top of Events, key 7. Deliveries count from the first time you see the event there.','Evenimentele live apar sus în Evenimente, tasta 7. Livrările se numără de când vezi prima dată evenimentul acolo.','Az élő események az Események (7) tetején jelennek meg. A szállítások onnantól számítanak, hogy először ott látod az eseményt.')]]);return h};
+loadNews().then(()=>{if(screen==='main'){render(false);if(news[0]&&news[0].id>seenNews())say(L('There is news. Open What’s new.','Sunt noutăți. Deschide Noutăți.','Van új hír. Nyisd meg az Újdonságokat.'))}}).catch(()=>{});
 if(document.documentElement)document.documentElement.lang=S.lang||"en";
 render();
 loadLocal();
